@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+.env
+*.log
+.idea/
+.vscode/
+*.iml
+.env.grafana
+.env.*

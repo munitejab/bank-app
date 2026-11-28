@@ -1,0 +1,101 @@
+spring:
+  application:
+    name: bank-app
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bank}
+    username: ${DB_USER:bank}
+    password: ${DB_PASSWORD:bank}
+    hikari:
+      # All app objects live in their own schema so a shared database is never polluted.
+      schema: ${DB_SCHEMA:imperial_bank}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.default_schema: ${DB_SCHEMA:imperial_bank}
+  flyway:
+    enabled: true
+    schemas: ${DB_SCHEMA:imperial_bank}
+    default-schema: ${DB_SCHEMA:imperial_bank}
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics   # everything but health is ADMIN-only (SecurityConfig)
+  # ---- Observability: push metrics, traces and logs to Grafana Cloud over OTLP. ----
+  # Everything below is inert unless OTLP_ENABLED=true (run-backend.sh sets it when .env.grafana has credentials).
+  tracing:
+    enabled: ${OTLP_ENABLED:false}
+    sampling:
+      probability: ${TRACING_SAMPLE:1.0}        # low traffic: keep every trace
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTLP_ENABLED:false}
+        url: ${OTLP_BASE:http://localhost:4318}/v1/metrics
+        step: 60s
+        base-time-unit: seconds                 # Prometheus convention: *_seconds
+        headers:
+          Authorization: ${OTLP_AUTH:}
+        resource-attributes:
+          "[service.name]": ${spring.application.name}
+          "[deployment.environment]": ${TELEMETRY_ENV:dev}
+    tracing:
+      endpoint: ${OTLP_BASE:http://localhost:4318}/v1/traces
+      headers:
+        Authorization: ${OTLP_AUTH:}
+  opentelemetry:
+    resource-attributes:
+      "[deployment.environment]": ${TELEMETRY_ENV:dev}
+  metrics:
+    distribution:
+      # Latency histograms so Grafana can draw p95/p99; a bounded range keeps the series count small.
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 10ms
+      maximum-expected-value:
+        http.server.requests: 10s
+
+bank:
+  telemetry:
+    enabled: ${OTLP_ENABLED:false}
+    endpoint: ${OTLP_BASE:}
+    authorization: ${OTLP_AUTH:}
+    environment: ${TELEMETRY_ENV:dev}
+  jwt:
+    # DEV-ONLY default. Always override JWT_SECRET (>= 32 chars) outside local development.
+    secret: ${JWT_SECRET:dev-only-secret-change-me-dev-only-secret-change-me}
+    access-ttl-minutes: 15
+    refresh-ttl-days: 7
+  admin:
+    # Optional: creates the first administrator at startup. The password is never logged. Min 12 characters.
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173}
+  cookie-secure: ${COOKIE_SECURE:false}
+  limits:
+    max-transaction: 100000.00        # deposit, withdraw, IMPS
+    max-neft-transaction: 1000000.00
+  neft:
+    window-minutes: 30                # batch windows at :00 and :30
+    zone: Asia/Kolkata
+    sla-hours: 4                      # unsettled after this => failed + refunded
+    max-attempts: 8                   # settlement attempts before fail + refund
+    batch-size: 100
+    poll-interval-ms: 60000           # worker cadence; windows only decide eligibility
+    worker-enabled: ${NEFT_WORKER_ENABLED:true}
+    lock-timeout-ms: 5000             # waiting for a row lock
+    statement-timeout-ms: 10000       # any single SQL statement
+    tx-timeout-seconds: 30            # whole settlement / refund transaction
+    max-backoff-seconds: 900          # retry delay: 30s, 60s, 120s ... capped here
+    admission-overdue-minutes: 60     # backlog guard: a transfer this late counts as overdue
+    admission-max-overdue: 1000       # reject new NEFT while this many are overdue (503, use IMPS)

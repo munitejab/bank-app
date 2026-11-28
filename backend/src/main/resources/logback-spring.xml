@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Spring Boot's normal console logging, plus one extra appender that forwards log records (with the active
+  trace/span id) to Grafana Cloud via OpenTelemetry. The appender is a no-op until TelemetryLogsConfig
+  installs an exporter, which only happens when OTLP_ENABLED=true. Until then it only buffers a bounded number
+  of records, so local runs and tests behave exactly as before.
+-->
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/base.xml"/>
+
+  <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+    <captureCodeAttributes>true</captureCodeAttributes>
+    <captureKeyValuePairAttributes>true</captureKeyValuePairAttributes>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="OTEL"/>
+  </root>
+</configuration>
